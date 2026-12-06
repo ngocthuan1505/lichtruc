@@ -1,38 +1,34 @@
 # Lịch Trực Cư Xá
 
-Web tĩnh bằng HTML/JavaScript, chạy trên GitHub Pages. Dữ liệu dùng chung nằm trong Firebase Realtime Database; thay đổi trên một thiết bị được cập nhật sang các thiết bị khác.
+Web tĩnh bằng HTML/JavaScript chạy trên GitHub Pages. Dữ liệu dùng chung lưu trên Firebase Realtime Database (`cuxa_data`); thay đổi trên một thiết bị tự đồng bộ sang các thiết bị khác.
 
-## Sử dụng
+## Tính năng chính
 
-- Quản lý thành viên, lịch bận và nghỉ dài hạn.
-- Xếp lịch tự động hoặc chỉnh từng ca; mỗi người tối đa một ca trong ngày.
-- Chấm hoàn thành/bùng trực rồi chốt tuần để cập nhật thống kê và lịch sử.
-- Ca bù/phạt được tính riêng, không cộng vào số ca hoàn thành thông thường.
-- Khi xếp lại/xóa lịch, hoặc chốt ca bù chưa hoàn thành/ngày nghỉ, khoản nợ được hoàn trả.
-- Hai thiết bị sửa cùng lúc: bản ghi có phiên bản cũ bị từ chối; có thể tải bản sửa chưa đồng bộ để đối chiếu.
-- Tải JSON trong mục sao lưu trước khi nhập dữ liệu hoặc chốt tuần. Nhập JSON sẽ thay dữ liệu dùng chung.
+- **4 khu vực làm việc rõ ràng**: `Lịch tuần`, `Lịch bận`, `Nhân sự`, `Thống kê`.
+- **Spotlight hôm nay & chế độ "Tôi là"**: Xem nhanh các ca trực trong ngày, theo dõi tiến độ tuần và lọc tô sáng ca trực của bản thân.
+- **Tối ưu di động & Dark Mode**: Giao diện thẻ ngày (`Thẻ ngày`) trên điện thoại, cột đầu tiên cố định khi cuộn bảng ngang, thanh điều hướng dưới cùng và hỗ trợ Giao diện Sáng / Tối.
+- **Thuật toán xếp lịch công bằng**: Xử lý nợ/bù không cộng vào thành tích thường, tránh xếp liên tiếp 2 ngày hoặc lặp lại việc tuần trước, phân bổ ca vượt đều khi thiếu người, kiểm tra tính khả thi trước khi xếp.
+- **Xuất ảnh Retina PNG thuần Canvas 2D**: Xem trước trong app, bật/tắt trạng thái hoàn thành, tải PNG chất lượng 2x hoặc chia sẻ trực tiếp trên điện thoại mà không phụ thuộc thư viện ngoài.
+- **Đồng bộ an toàn**: Transaction kiểm tra phiên bản khi ghi Firebase, tự lưu nháp cục bộ khi xung đột hoặc mất mạng để tải JSON đối chiếu.
 
 ## Kiểm tra
 
-Tại thư mục gốc, dùng Node.js để chạy:
+Tại thư mục gốc, chạy bằng Node.js hoặc Bun:
 
-```
+```bash
 node tests/sync.cjs
 node tests/logic.cjs
+node tests/upgrade.cjs
 ```
 
-Không cần cài dependency. Kiểm thử dùng dữ liệu giả, không ghi lên Firebase thật.
+(Hoặc thay `node` bằng `bun`.) Kiểm thử chạy trên dữ liệu giả trong sandbox, không ghi lên Firebase thật.
 
 ## Triển khai
 
 GitHub Pages phục vụ nhánh `main`, thư mục gốc. File `.nojekyll` giữ chế độ phục vụ file tĩnh.
-Thay đổi `index.html` trên `main` sẽ được GitHub Pages triển khai theo cấu hình repo.
 
 ## Giới hạn
 
-Chế độ công khai được chọn cho cư xá: không có đăng nhập/phân quyền quản trị, ai biết địa chỉ đều có thể đọc và sửa dữ liệu.
-Kiểm tra phiên bản ngăn ghi đè vô ý giữa các phiên bản ứng dụng mới; không ngăn người có quyền ghi trực tiếp vào Firebase.
-Các bản web cũ không dùng transaction vẫn có thể ghi đè, nên mọi người cần tải lại bản mới khi cập nhật.
-
-Ứng dụng cần mạng để nhận/gửi dữ liệu chung. Bản sửa lưu lỗi được giữ trong trình duyệt và có thể tải JSON; không tự trộn dữ liệu khi xung đột.
-Giới hạn 25 thành viên và lưu tối đa 20 tuần lịch sử. Chưa kiểm thử trên iPhone thật.
+- Chế độ công khai cho cư xá: không có đăng nhập/phân quyền quản trị, ai có đường link đều có thể đọc và sửa dữ liệu.
+- Tối đa 25 thành viên và lưu tối đa 20 tuần lịch sử.
+- Chưa kiểm thử cảm ứng trên iPhone thật.
