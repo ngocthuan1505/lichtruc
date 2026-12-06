@@ -1619,11 +1619,35 @@
 
         #export-preview-img {
             max-width: 100%;
-            max-height: 55vh;
+            max-height: 54vh;
             width: auto;
             height: auto;
             border-radius: 10px;
             box-shadow: var(--shadow-sm);
+        }
+
+        .poster-theme-switch {
+            display: inline-flex;
+            background: var(--surface-subtle);
+            border: 1px solid var(--border);
+            padding: 3px;
+            border-radius: 9px;
+            gap: 2px;
+        }
+
+        .poster-theme-switch button {
+            min-height: 28px;
+            padding: 4px 11px;
+            font-size: 12px;
+            border: none;
+            background: transparent;
+            color: var(--ink-muted);
+        }
+
+        .poster-theme-switch button[aria-pressed="true"] {
+            background: var(--surface);
+            color: var(--ink);
+            box-shadow: var(--shadow-xs);
         }
 
         /* Sonner-style Toasts */
@@ -1756,6 +1780,18 @@
         }
 
         /* Responsive Rules */
+        @media (min-width: 768px) {
+            .brand { flex-shrink: 0; }
+            .brand-week { white-space: nowrap; }
+        }
+
+        @media (max-width: 1080px) and (min-width: 768px) {
+            #sync-time { display: none; }
+            .header-inner { padding: 9px 12px; gap: 8px; }
+            .nav-tab { padding: 6px 9px; font-size: 12.5px; }
+            .brand-text h1 { font-size: 15px; }
+        }
+
         @media (max-width: 900px) {
             .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .cycle-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2325,19 +2361,26 @@
                 <button type="button" class="close-btn" onclick="closeExportModal()" aria-label="Đóng">&times;</button>
             </div>
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+                <div class="poster-theme-switch" role="group" aria-label="Phong cách ảnh PNG">
+                    <button type="button" data-poster-theme="vibrant" aria-pressed="true" onclick="setPosterTheme('vibrant')">Rực rỡ</button>
+                    <button type="button" data-poster-theme="pastel" aria-pressed="false" onclick="setPosterTheme('pastel')">Pastel</button>
+                    <button type="button" data-poster-theme="midnight" aria-pressed="false" onclick="setPosterTheme('midnight')">Tối sang</button>
+                </div>
                 <label style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; cursor: pointer;">
                     <input type="checkbox" id="export-show-status" class="matrix-check" onchange="refreshExportPreview()">
-                    Hiện dấu chấm trạng thái (Hoàn thành / Bùng) trên ảnh
+                    Hiện dấu chấm trạng thái (✓ / ✕)
                 </label>
-                <span class="panel-sub" style="margin: 0;">Trên iPhone: bấm Chia sẻ hoặc chạm giữ ảnh → Lưu vào Ảnh</span>
             </div>
             <div class="export-preview-frame">
                 <img id="export-preview-img" alt="Xem trước ảnh lịch trực tuần">
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn-history" onclick="closeExportModal()">Đóng</button>
-                <button type="button" class="btn-history" id="export-share-btn" hidden onclick="shareExportImage()">Chia sẻ ảnh</button>
-                <button type="button" class="btn-primary" onclick="downloadExportImage()">Tải ảnh PNG</button>
+            <div class="modal-footer" style="justify-content: space-between;">
+                <span class="panel-sub" style="margin: 0;">Trên iPhone: bấm Chia sẻ hoặc chạm giữ ảnh → Lưu vào Ảnh</span>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" class="btn-history" onclick="closeExportModal()">Đóng</button>
+                    <button type="button" class="btn-history" id="export-share-btn" hidden onclick="shareExportImage()">Chia sẻ ảnh</button>
+                    <button type="button" class="btn-primary" onclick="downloadExportImage()">Tải ảnh PNG</button>
+                </div>
             </div>
         </div>
     </div>
@@ -2543,6 +2586,7 @@
         let lastFocusedTrigger = null;
         let renameTargetMember = null;
         let lastExportDataUrl = '';
+        let posterTheme = 'vibrant';
 
         try {
             const savedTab = localStorage.getItem('cuxa_ui_tab');
@@ -2550,6 +2594,8 @@
             selectedMe = localStorage.getItem('cuxa_ui_me') || '';
             const savedMobileView = localStorage.getItem('cuxa_ui_mobile_view');
             if (savedMobileView === 'cards' || savedMobileView === 'matrix') mobileView = savedMobileView;
+            const savedPosterTheme = localStorage.getItem('cuxa_ui_poster_theme');
+            if (['vibrant', 'pastel', 'midnight'].includes(savedPosterTheme)) posterTheme = savedPosterTheme;
         } catch (e) {}
 
         // Safe UI helpers for both real browser and VM test context
@@ -4141,7 +4187,174 @@
             copyTextToClipboard(text, `✅ Đã copy lịch tuần ${historyArchive[idx].date}!`);
         }
 
-        // Pure Canvas 2D Retina PNG Renderer (zero external html2canvas dependency)
+        // Pure Canvas 2D Retina PNG Poster Renderer (zero external dependency)
+        const POSTER_THEMES = {
+            vibrant: {
+                name: 'Rực rỡ',
+                outerBg: '#E7F1FA',
+                cardBg: '#FFFFFF',
+                cardBorder: 'rgba(13, 59, 102, 0.08)',
+                bannerGrad: ['#C2E4FE', '#D9F3F0', '#EDF7FF'],
+                wave1: 'rgba(255, 255, 255, 0.48)',
+                wave2: 'rgba(124, 192, 248, 0.22)',
+                bokeh: 'rgba(255, 255, 255, 0.34)',
+                sparkle: '#F59E0B',
+                sparkleHighlight: '#FEF3C7',
+                headline: '#0D3B66',
+                subPillBg: 'rgba(255, 255, 255, 0.90)',
+                subPillBorder: 'rgba(13, 59, 102, 0.14)',
+                subPillInk: '#124D82',
+                divider: 'rgba(21, 101, 192, 0.38)',
+                medallionBg: '#FFFFFF',
+                medallionRing: 'rgba(13, 59, 102, 0.10)',
+                dayHeaderGrad: ['#BAE0FD', '#8DC3F6'],
+                dayHeaderInk: '#0D3B66',
+                weekdayBg: '#F4F9FE',
+                weekdayBorder: '#D5E7F7',
+                weekendBg: '#E8F3FE',
+                weekendBorder: '#B7D7F6',
+                dayInk: '#0D47A1',
+                holidayBg: '#E0F5F9',
+                holidayBorder: '#97D4E2',
+                holidayInk: '#0B5A6E',
+                footerBg: '#F4F8FC',
+                footerBorder: '#DAE6F2',
+                footerInk: '#475569',
+                chipBg: '#FFFFFF',
+                chipBorder: '#CBD5E1',
+                chipInk: '#1E293B',
+                doneBg: '#E2F6EA',
+                doneBorder: '#79CFA0',
+                doneBadge: '#15803D',
+                missedBg: '#FEECEC',
+                missedBorder: '#F29B9B',
+                missedBadge: '#B91C1C',
+                debtPillBg: '#DC2626',
+                debtPillBorder: '#FFFFFF',
+                tasks: {
+                    san:    { label: 'SÂN + RÁC',  head: ['#38B469', '#1F874A'], body: '#EBF9F0', body2: '#F5FCF8', border: '#BDE7CC', text: '#114A29', emptyBg: '#F4FBF6', emptyDot: '#9ACBA9' },
+                    tret:   { label: 'TRỆT + NVS', head: ['#F37B27', '#D1590E'], body: '#FFF3E8', body2: '#FFF9F3', border: '#F8CFAF', text: '#7A3005', emptyBg: '#FFF8F2', emptyDot: '#E7B996' },
+                    phong:  { label: 'PHÒNG HỌC',  head: ['#E63C7C', '#BA1D58'], body: '#FDECF3', body2: '#FFF5F9', border: '#F5BDD3', text: '#78123A', emptyBg: '#FEF5F8', emptyDot: '#E1A0BA' },
+                    thuong: { label: 'SÂN THƯỢNG', head: ['#8B5CF6', '#612CC9'], body: '#F3EDFE', body2: '#F9F6FF', border: '#D7C2FB', text: '#431B8E', emptyBg: '#F8F5FE', emptyDot: '#C0A9EC' },
+                    fridge: { label: 'TỦ LẠNH',    head: ['#218BE2', '#115DA8'], body: '#E8F4FE', body2: '#F4F9FF', border: '#BBDDFB', text: '#0B437A', emptyBg: '#F3F8FE', emptyDot: '#9AC5EC' }
+                }
+            },
+            pastel: {
+                name: 'Pastel',
+                outerBg: '#EEEBE4',
+                cardBg: '#FCFBF8',
+                cardBorder: 'rgba(28, 52, 47, 0.09)',
+                bannerGrad: ['#E1EDE6', '#ECF1EC', '#F6F3EC'],
+                wave1: 'rgba(255, 255, 255, 0.56)',
+                wave2: 'rgba(14, 116, 104, 0.08)',
+                bokeh: 'rgba(255, 255, 255, 0.42)',
+                sparkle: '#C69236',
+                sparkleHighlight: '#FFF6D8',
+                headline: '#1B3630',
+                subPillBg: 'rgba(255, 255, 255, 0.88)',
+                subPillBorder: 'rgba(27, 54, 48, 0.14)',
+                subPillInk: '#25554B',
+                divider: 'rgba(37, 85, 75, 0.28)',
+                medallionBg: '#FFFFFF',
+                medallionRing: 'rgba(27, 54, 48, 0.10)',
+                dayHeaderGrad: ['#D8E5DF', '#C0D4CA'],
+                dayHeaderInk: '#1D3933',
+                weekdayBg: '#F4F6F4',
+                weekdayBorder: '#DCE3DF',
+                weekendBg: '#EBF2EE',
+                weekendBorder: '#C8DAD2',
+                dayInk: '#1F4B42',
+                holidayBg: '#E3F1F5',
+                holidayBorder: '#B1D4DF',
+                holidayInk: '#155466',
+                footerBg: '#F3F4F0',
+                footerBorder: '#DFE3DA',
+                footerInk: '#4D5B56',
+                chipBg: '#FFFFFF',
+                chipBorder: '#D2D8D2',
+                chipInk: '#1F302C',
+                doneBg: '#E3F2E8',
+                doneBorder: '#93C9A7',
+                doneBadge: '#1F6E43',
+                missedBg: '#FAE8E8',
+                missedBorder: '#E5A9A9',
+                missedBadge: '#A32929',
+                debtPillBg: '#C53030',
+                debtPillBorder: '#FFFFFF',
+                tasks: {
+                    san:    { label: 'SÂN + RÁC',  head: ['#4B8E6D', '#377054'], body: '#EEF6F1', body2: '#F6FAF7', border: '#C9E1D3', text: '#1E4632', emptyBg: '#F5F9F6', emptyDot: '#ABC8B8' },
+                    tret:   { label: 'TRỆT + NVS', head: ['#CC7E4D', '#AD6234'], body: '#FBF2EB', body2: '#FDF8F4', border: '#EBD1BE', text: '#5E3117', emptyBg: '#FCF7F3', emptyDot: '#D6B7A1' },
+                    phong:  { label: 'PHÒNG HỌC',  head: ['#BA627B', '#9A485F'], body: '#FAEEF2', body2: '#FCF6F8', border: '#E8C5CF', text: '#5B2233', emptyBg: '#FBF5F7', emptyDot: '#D3ACB7' },
+                    thuong: { label: 'SÂN THƯỢNG', head: ['#7C69B3', '#5E4D94'], body: '#F2F0FA', body2: '#F8F7FC', border: '#D3CCE8', text: '#35295C', emptyBg: '#F7F6FB', emptyDot: '#B9B1D7' },
+                    fridge: { label: 'TỦ LẠNH',    head: ['#4A84A8', '#34698A'], body: '#EDF4F8', body2: '#F5F9FC', border: '#C5DCE8', text: '#1A3E54', emptyBg: '#F4F8FB', emptyDot: '#A5C1D2' }
+                }
+            },
+            midnight: {
+                name: 'Tối sang',
+                outerBg: '#070D14',
+                cardBg: '#101A26',
+                cardBorder: 'rgba(148, 163, 184, 0.16)',
+                bannerGrad: ['#0D2433', '#133142', '#172841'],
+                wave1: 'rgba(42, 179, 161, 0.14)',
+                wave2: 'rgba(99, 179, 237, 0.10)',
+                bokeh: 'rgba(255, 255, 255, 0.06)',
+                sparkle: '#FBBF24',
+                sparkleHighlight: '#FEF3C7',
+                headline: '#F1F7FC',
+                subPillBg: 'rgba(255, 255, 255, 0.10)',
+                subPillBorder: 'rgba(255, 255, 255, 0.18)',
+                subPillInk: '#A7EFE5',
+                divider: 'rgba(167, 239, 229, 0.35)',
+                medallionBg: '#18283A',
+                medallionRing: 'rgba(167, 239, 229, 0.25)',
+                dayHeaderGrad: ['#20364D', '#162739'],
+                dayHeaderInk: '#E2EEF8',
+                weekdayBg: '#162332',
+                weekdayBorder: '#24374D',
+                weekendBg: '#1B2E42',
+                weekendBorder: '#2E4A68',
+                dayInk: '#93C5FD',
+                holidayBg: '#132C3B',
+                holidayBorder: '#24526D',
+                holidayInk: '#8CD2F0',
+                footerBg: '#142130',
+                footerBorder: '#24364B',
+                footerInk: '#94A3B8',
+                chipBg: '#1C2D40',
+                chipBorder: '#314761',
+                chipInk: '#E2E8F0',
+                doneBg: '#133124',
+                doneBorder: '#27724F',
+                doneBadge: '#34D399',
+                missedBg: '#36191D',
+                missedBorder: '#8B2E36',
+                missedBadge: '#F87171',
+                debtPillBg: '#EF4444',
+                debtPillBorder: '#101A26',
+                tasks: {
+                    san:    { label: 'SÂN + RÁC',  head: ['#1E945D', '#136B42'], body: '#142A22', body2: '#173228', border: '#245240', text: '#ECFDF5', emptyBg: '#122126', emptyDot: '#33524A' },
+                    tret:   { label: 'TRỆT + NVS', head: ['#DD6E28', '#B35012'], body: '#2B1F18', body2: '#33241C', border: '#5A3D2B', text: '#FFF7ED', emptyBg: '#191D24', emptyDot: '#56433A' },
+                    phong:  { label: 'PHÒNG HỌC',  head: ['#D1306E', '#A31D51'], body: '#2B1926', body2: '#331D2D', border: '#5B2D4B', text: '#FDF2F8', emptyBg: '#191A26', emptyDot: '#543A4E' },
+                    thuong: { label: 'SÂN THƯỢNG', head: ['#7E4CE0', '#5A2DB5'], body: '#211B34', body2: '#27203D', border: '#483873', text: '#F5F3FF', emptyBg: '#171B2A', emptyDot: '#49426A' },
+                    fridge: { label: 'TỦ LẠNH',    head: ['#207FD1', '#145CA0'], body: '#152739', body2: '#192E44', border: '#2A4E73', text: '#EFF6FF', emptyBg: '#13202D', emptyDot: '#37536E' }
+                }
+            }
+        };
+
+        function setPosterTheme(theme) {
+            posterTheme = POSTER_THEMES[theme] ? theme : 'vibrant';
+            try { localStorage.setItem('cuxa_ui_poster_theme', posterTheme); } catch (e) {}
+            syncPosterThemeButtons();
+            if (hasRealDOM()) refreshExportPreview();
+        }
+
+        function syncPosterThemeButtons() {
+            if (typeof document.querySelectorAll !== 'function') return;
+            document.querySelectorAll('[data-poster-theme]').forEach(btn => {
+                btn.setAttribute('aria-pressed', btn.getAttribute('data-poster-theme') === posterTheme ? 'true' : 'false');
+            });
+        }
+
         function drawRoundRect(ctx, x, y, w, h, r) {
             const radius = Math.min(r, w / 2, h / 2);
             ctx.beginPath();
@@ -4157,69 +4370,247 @@
             ctx.closePath();
         }
 
-        function drawPosterTaskIcon(ctx, task, cx, cy, color) {
+        function drawSparkle(ctx, cx, cy, outerR, innerR, color, highlight) {
             ctx.save();
-            ctx.strokeStyle = color;
+            ctx.beginPath();
+            for (let i = 0; i < 4; i++) {
+                const a0 = (i * Math.PI) / 2 - Math.PI / 2;
+                const aMid = a0 + Math.PI / 4;
+                const aNext = a0 + Math.PI / 2;
+                const x0 = cx + Math.cos(a0) * outerR;
+                const y0 = cy + Math.sin(a0) * outerR;
+                const x1 = cx + Math.cos(aNext) * outerR;
+                const y1 = cy + Math.sin(aNext) * outerR;
+                const xm = cx + Math.cos(aMid) * innerR;
+                const ym = cy + Math.sin(aMid) * innerR;
+                if (i === 0) ctx.moveTo(x0, y0);
+                ctx.quadraticCurveTo(xm, ym, x1, y1);
+            }
+            ctx.closePath();
             ctx.fillStyle = color;
-            ctx.lineWidth = 2;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            if (task === 'san') {
+            ctx.fill();
+            if (highlight) {
                 ctx.beginPath();
-                ctx.arc(cx, cy - 3, 6.5, 0, Math.PI * 2);
+                ctx.arc(cx, cy, innerR * 0.48, 0, Math.PI * 2);
+                ctx.fillStyle = highlight;
                 ctx.fill();
-                ctx.fillRect(cx - 1.5, cy + 3, 3, 6);
+            }
+            ctx.restore();
+        }
+
+        function drawCalendarMedallion(ctx, cx, cy, theme) {
+            ctx.save();
+            ctx.shadowColor = 'rgba(13, 59, 102, 0.20)';
+            ctx.shadowBlur = 18;
+            ctx.shadowOffsetY = 6;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+            ctx.fillStyle = theme.medallionBg;
+            ctx.fill();
+            ctx.shadowColor = 'transparent';
+            ctx.strokeStyle = theme.medallionRing;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Calendar card inside medallion
+            const cw = 42, ch = 38, lx = cx - cw / 2, ty = cy - ch / 2 + 2;
+            ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+            ctx.shadowBlur = 6;
+            ctx.shadowOffsetY = 2;
+            drawRoundRect(ctx, lx, ty, cw, ch, 8);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fill();
+            ctx.shadowColor = 'transparent';
+            ctx.strokeStyle = '#1E3A5F';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+
+            // Red top header clipped
+            ctx.save();
+            drawRoundRect(ctx, lx, ty, cw, ch, 8);
+            ctx.clip();
+            const rGrad = ctx.createLinearGradient(lx, ty, lx + cw, ty + 13);
+            rGrad.addColorStop(0, '#EF5350');
+            rGrad.addColorStop(1, '#D32F2F');
+            ctx.fillStyle = rGrad;
+            ctx.fillRect(lx, ty, cw, 12.5);
+            ctx.fillStyle = 'rgba(255,255,255,0.28)';
+            ctx.fillRect(lx, ty, cw, 4);
+            ctx.restore();
+
+            // Binding rings
+            [-10.5, 10.5].forEach(dx => {
+                drawRoundRect(ctx, cx + dx - 2.2, ty - 5, 4.4, 9.5, 2.2);
+                ctx.fillStyle = '#475569';
+                ctx.fill();
+                ctx.fillStyle = '#E2E8F0';
+                ctx.fillRect(cx + dx - 1, ty - 3.5, 1.4, 6);
+            });
+
+            // 6 colored schedule dots
+            const dots = [
+                [-10, 8, '#38B469'], [0, 8, '#F37B27'], [10, 8, '#E63C7C'],
+                [-10, 17, '#8B5CF6'], [0, 17, '#218BE2'], [10, 17, '#94A3B8']
+            ];
+            dots.forEach(([dx, dy, col]) => {
+                ctx.beginPath();
+                ctx.arc(cx + dx, ty + 11 + dy, 3.1, 0, Math.PI * 2);
+                ctx.fillStyle = col;
+                ctx.fill();
+            });
+            ctx.restore();
+        }
+
+        function drawRichTaskIcon(ctx, task, cx, cy) {
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.14)';
+            ctx.shadowBlur = 4;
+            ctx.shadowOffsetY = 2;
+
+            if (task === 'san') {
+                // Trunk
+                drawRoundRect(ctx, cx - 3, cy + 2, 6, 12, 2);
+                ctx.fillStyle = '#6D4C26';
+                ctx.fill();
+                ctx.shadowColor = 'transparent';
+                ctx.fillStyle = '#8D6E3F';
+                ctx.fillRect(cx - 2.2, cy + 3, 2, 10);
+                // Grass base
+                ctx.beginPath();
+                ctx.ellipse(cx, cy + 14, 9, 2.5, 0, 0, Math.PI * 2);
+                ctx.fillStyle = '#66BB6A';
+                ctx.fill();
+                // 3-layer canopy
+                ctx.beginPath(); ctx.arc(cx - 6.5, cy - 2, 7.2, 0, Math.PI * 2); ctx.fillStyle = '#81C784'; ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + 6.5, cy - 3.5, 6.8, 0, Math.PI * 2); ctx.fillStyle = '#4CAF50'; ctx.fill();
+                ctx.beginPath(); ctx.arc(cx, cy - 1, 8.2, 0, Math.PI * 2); ctx.fillStyle = '#2E7D32'; ctx.fill();
+                ctx.beginPath(); ctx.arc(cx - 2.5, cy - 4.5, 2.2, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fill();
             } else if (task === 'tret') {
-                ctx.beginPath();
-                ctx.moveTo(cx - 8, cy);
-                ctx.lineTo(cx, cy - 7);
-                ctx.lineTo(cx + 8, cy);
+                // Cottage walls
+                drawRoundRect(ctx, cx - 10, cy - 2, 20, 14, 2);
+                ctx.fillStyle = '#FFF3E0';
+                ctx.fill();
+                ctx.shadowColor = 'transparent';
+                ctx.strokeStyle = '#E0C3A8';
+                ctx.lineWidth = 1;
                 ctx.stroke();
-                ctx.strokeRect(cx - 5.5, cy, 11, 8);
+                // Terracotta roof
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - 13);
+                ctx.lineTo(cx + 14, cy - 0.5);
+                ctx.lineTo(cx - 14, cy - 0.5);
+                ctx.closePath();
+                ctx.fillStyle = '#D95D24';
+                ctx.fill();
+                // Door + handle
+                drawRoundRect(ctx, cx - 3.5, cy + 3, 7, 9, 1.5);
+                ctx.fillStyle = '#7C3F1D';
+                ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + 1.6, cy + 7.5, 1, 0, Math.PI * 2); ctx.fillStyle = '#FFD54F'; ctx.fill();
+                // Window
+                drawRoundRect(ctx, cx + 4.8, cy + 2, 3.6, 3.8, 1);
+                ctx.fillStyle = '#90CAF9';
+                ctx.fill();
             } else if (task === 'phong') {
-                ctx.strokeRect(cx - 7, cy - 7, 14, 14);
+                // Open study book with bookmark ribbon
+                drawRoundRect(ctx, cx - 13, cy - 9, 26, 18, 3);
+                ctx.fillStyle = '#D81B60';
+                ctx.fill();
+                ctx.shadowColor = 'transparent';
+                // Bookmark ribbon hanging down
                 ctx.beginPath();
-                ctx.moveTo(cx, cy - 7);
-                ctx.lineTo(cx, cy + 7);
-                ctx.stroke();
+                ctx.moveTo(cx + 4, cy + 7);
+                ctx.lineTo(cx + 8, cy + 7);
+                ctx.lineTo(cx + 8, cy + 14);
+                ctx.lineTo(cx + 6, cy + 11.8);
+                ctx.lineTo(cx + 4, cy + 14);
+                ctx.closePath();
+                ctx.fillStyle = '#FBBF24';
+                ctx.fill();
+                // Left & right cream pages
+                drawRoundRect(ctx, cx - 11, cy - 7.2, 10.5, 14.5, 2);
+                ctx.fillStyle = '#FFF9FB';
+                ctx.fill();
+                drawRoundRect(ctx, cx + 0.5, cy - 7.2, 10.5, 14.5, 2);
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fill();
+                // Spine & subtle text lines
+                ctx.strokeStyle = '#F48FB1';
+                ctx.lineWidth = 1.1;
+                ctx.beginPath(); ctx.moveTo(cx, cy - 7.2); ctx.lineTo(cx, cy + 7.2); ctx.stroke();
+                ctx.strokeStyle = '#CBD5E1';
+                [-3.5, 0, 3.5].forEach(dy => {
+                    ctx.beginPath(); ctx.moveTo(cx - 8.5, cy + dy); ctx.lineTo(cx - 2.5, cy + dy); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(cx + 2.5, cy + dy); ctx.lineTo(cx + 8.5, cy + dy); ctx.stroke();
+                });
             } else if (task === 'thuong') {
-                ctx.beginPath();
-                ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-                ctx.stroke();
-                for (let a = 0; a < 8; a++) {
-                    const ang = (a * Math.PI) / 4;
-                    ctx.beginPath();
-                    ctx.moveTo(cx + Math.cos(ang) * 6.8, cy + Math.sin(ang) * 6.8);
-                    ctx.lineTo(cx + Math.cos(ang) * 9, cy + Math.sin(ang) * 9);
-                    ctx.stroke();
-                }
+                // Warm sun with halo + cozy terrace lounge sofa
+                ctx.beginPath(); ctx.arc(cx + 4.5, cy - 6.5, 6.2, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255, 193, 7, 0.25)'; ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + 4.5, cy - 6.5, 4.1, 0, Math.PI * 2); ctx.fillStyle = '#FFB300'; ctx.fill();
+                ctx.shadowColor = 'transparent';
+                // Cloud puff
+                ctx.fillStyle = '#EDE9FE';
+                ctx.beginPath(); ctx.arc(cx - 5, cy - 6, 3.6, 0, Math.PI * 2); ctx.arc(cx - 1, cy - 7, 4.2, 0, Math.PI * 2); ctx.fill();
+                // Terrace lounge
+                drawRoundRect(ctx, cx - 12, cy + 1, 24, 9, 3.2);
+                ctx.fillStyle = '#7E57C2';
+                ctx.fill();
+                drawRoundRect(ctx, cx - 10, cy + 2.5, 20, 3.2, 1.5);
+                ctx.fillStyle = '#CE93D8';
+                ctx.fill();
+                ctx.fillStyle = '#4527A0';
+                ctx.fillRect(cx - 10, cy + 9.5, 3, 4);
+                ctx.fillRect(cx + 7, cy + 9.5, 3, 4);
             } else if (task === 'fridge') {
-                drawRoundRect(ctx, cx - 5.5, cy - 8, 11, 16, 2);
+                // Enamel fridge body
+                drawRoundRect(ctx, cx - 9, cy - 13, 18, 26, 3.5);
+                ctx.fillStyle = '#F8FAFC';
+                ctx.fill();
+                ctx.shadowColor = 'transparent';
+                ctx.strokeStyle = '#94A3B8';
+                ctx.lineWidth = 1.2;
                 ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(cx - 5.5, cy - 2);
-                ctx.lineTo(cx + 5.5, cy - 2);
-                ctx.stroke();
+                // Glass sheen
+                ctx.fillStyle = 'rgba(186, 230, 253, 0.45)';
+                ctx.fillRect(cx - 2, cy - 11.5, 9, 23);
+                // Freezer seam
+                ctx.fillStyle = '#94A3B8';
+                ctx.fillRect(cx - 9, cy - 3.2, 18, 1.6);
+                // Cobalt handles
+                drawRoundRect(ctx, cx - 6.5, cy - 9.5, 2.2, 4.2, 1);
+                ctx.fillStyle = '#1565C0';
+                ctx.fill();
+                drawRoundRect(ctx, cx - 6.5, cy + 0.5, 2.2, 6.2, 1);
+                ctx.fill();
+                // Cute magnet dots
+                ctx.beginPath(); ctx.arc(cx + 3.5, cy - 7.5, 1.6, 0, Math.PI * 2); ctx.fillStyle = '#EF5350'; ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + 3.5, cy + 4, 1.6, 0, Math.PI * 2); ctx.fillStyle = '#38B469'; ctx.fill();
             }
             ctx.restore();
         }
 
         function renderSchedulePosterCanvas(options = {}) {
             const showStatus = options.showStatus === true;
-            const width = 920;
-            const scale = 2;
-            const padX = 28;
-            const headerH = 122;
-            const tableHeadH = 66;
-            const rowH = 52;
-            const gap = 8;
-            const colDayW = 110;
+            const themeKey = options.theme && POSTER_THEMES[options.theme] ? options.theme : posterTheme;
+            const T = POSTER_THEMES[themeKey] || POSTER_THEMES.vibrant;
+
+            const width = 960;
+            const scale = 2.5;
+            const cardPad = 14;
+            const cardX = cardPad, cardY = cardPad, cardW = width - cardPad * 2;
+            const bannerH = 216;
+            const padX = 34;
+            const colDayW = 114;
+            const gap = 9;
             const colTaskW = (width - padX * 2 - colDayW - gap * 5) / 5;
-            const gridTop = headerH + 20;
-            const gridBodyTop = gridTop + tableHeadH + gap;
+            const headTop = cardY + bannerH - 18;
+            const tableHeadH = 82;
+            const gridBodyTop = headTop + tableHeadH + gap + 4;
+            const rowH = 56;
             const gridBottom = gridBodyTop + days.length * (rowH + gap);
-            const footerH = 64;
-            const height = gridBottom + footerH;
+            const footerPadTop = 10;
+            const footerH = 54;
+            const height = gridBottom + footerPadTop + footerH + 22 + cardPad;
 
             const canvas = document.createElement('canvas');
             canvas.width = width * scale;
@@ -4229,116 +4620,197 @@
 
             const fontStack = "'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif";
 
-            // Background
-            ctx.fillStyle = '#F6F8F7';
+            // Outer ambient backdrop
+            ctx.fillStyle = T.outerBg;
             ctx.fillRect(0, 0, width, height);
 
-            // Header Banner
-            const grad = ctx.createLinearGradient(0, 0, width, headerH);
-            grad.addColorStop(0, '#0E7468');
-            grad.addColorStop(1, '#094E46');
-            ctx.fillStyle = grad;
-            ctx.fillRect(0, 0, width, headerH);
+            // Main rounded poster card with diffused shadow
+            ctx.save();
+            ctx.shadowColor = 'rgba(13, 59, 102, 0.16)';
+            ctx.shadowBlur = 24;
+            ctx.shadowOffsetY = 8;
+            drawRoundRect(ctx, cardX, cardY, cardW, height - cardPad * 2, 28);
+            ctx.fillStyle = T.cardBg;
+            ctx.fill();
+            ctx.shadowColor = 'transparent';
+            ctx.strokeStyle = T.cardBorder;
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.restore();
 
-            // Subtle geometric calendar emblem in header
-            drawRoundRect(ctx, padX, 28, 62, 62, 16);
-            ctx.fillStyle = 'rgba(255,255,255,0.16)';
-            ctx.fill();
-            drawRoundRect(ctx, padX + 15, 42, 32, 33, 6);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fill();
-            ctx.fillStyle = '#0A5C52';
-            ctx.fillRect(padX + 15, 42, 32, 9);
-            ctx.fillStyle = '#CBEAE5';
-            ctx.fillRect(padX + 21, 38, 3.5, 7);
-            ctx.fillRect(padX + 37.5, 38, 3.5, 7);
-            const emblemDots = [
-                [23, 58, '#1E7F53'], [31, 58, '#0E7468'], [39, 58, '#3B5BDB'],
-                [23, 66, '#6D42C7'], [31, 66, '#0277BD']
-            ];
-            emblemDots.forEach(([dx, dy, col]) => {
+            // Clipped hero banner with waves & decorative bokeh
+            ctx.save();
+            drawRoundRect(ctx, cardX, cardY, cardW, height - cardPad * 2, 28);
+            ctx.clip();
+
+            const bGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + bannerH);
+            bGrad.addColorStop(0, T.bannerGrad[0]);
+            bGrad.addColorStop(0.55, T.bannerGrad[1]);
+            bGrad.addColorStop(1, T.bannerGrad[2]);
+            ctx.fillStyle = bGrad;
+            ctx.fillRect(cardX, cardY, cardW, bannerH);
+
+            // Soft bokeh bubbles
+            [[cardX + 90, cardY + 52, 42], [cardX + 205, cardY + 148, 22], [cardX + cardW - 105, cardY + 58, 48], [cardX + cardW - 210, cardY + 150, 18]].forEach(([bx, by, br]) => {
                 ctx.beginPath();
-                ctx.arc(padX + dx, dy, 2.3, 0, Math.PI * 2);
-                ctx.fillStyle = col;
+                ctx.arc(bx, by, br, 0, Math.PI * 2);
+                ctx.fillStyle = T.bokeh;
                 ctx.fill();
             });
 
-            const weekRange = getCurrentWeekRange();
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = `800 28px ${fontStack}`;
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'alphabetic';
-            ctx.fillText('LỊCH TRỰC CƯ XÁ', padX + 80, 62);
-
-            ctx.fillStyle = '#CBEAE5';
-            ctx.font = `600 15px ${fontStack}`;
-            ctx.fillText(`Tuần ${weekRange.label}`, padX + 80, 88);
-
-            ctx.textAlign = 'right';
-            ctx.fillStyle = 'rgba(255,255,255,0.85)';
-            ctx.font = `600 13px ${fontStack}`;
-            ctx.fillText(`${members.filter(m => !m.isLongLeave).length} thành viên trực`, width - padX, 62);
-            ctx.fillText(`Xuất lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`, width - padX, 84);
-
-            const posterTasks = [
-                { key: 'san', label: 'SÂN + ĐỔ RÁC', accent: '#1E7F53', soft: '#E8F5EE' },
-                { key: 'tret', label: 'TRỆT + NVS', accent: '#0E7468', soft: '#E4F3F1' },
-                { key: 'phong', label: 'PHÒNG HỌC', accent: '#3B5BDB', soft: '#EBF0FF' },
-                { key: 'thuong', label: 'SÂN THƯỢNG', accent: '#6D42C7', soft: '#F1ECFE' },
-                { key: 'fridge', label: 'TỦ LẠNH', accent: '#0277BD', soft: '#E5F3FC' }
-            ];
-
-            // Column Header: Thứ
-            drawRoundRect(ctx, padX, gridTop, colDayW, tableHeadH, 12);
-            ctx.fillStyle = '#E4EAE8';
+            // Layered waves at bottom of banner
+            ctx.beginPath();
+            ctx.moveTo(cardX, cardY + bannerH - 34);
+            ctx.bezierCurveTo(cardX + cardW * 0.28, cardY + bannerH - 68, cardX + cardW * 0.65, cardY + bannerH + 6, cardX + cardW, cardY + bannerH - 30);
+            ctx.lineTo(cardX + cardW, cardY + bannerH);
+            ctx.lineTo(cardX, cardY + bannerH);
+            ctx.closePath();
+            ctx.fillStyle = T.wave2;
             ctx.fill();
-            ctx.fillStyle = '#162120';
-            ctx.font = `700 14px ${fontStack}`;
+
+            ctx.beginPath();
+            ctx.moveTo(cardX, cardY + bannerH - 18);
+            ctx.bezierCurveTo(cardX + cardW * 0.35, cardY + bannerH + 4, cardX + cardW * 0.7, cardY + bannerH - 42, cardX + cardW, cardY + bannerH - 14);
+            ctx.lineTo(cardX + cardW, cardY + bannerH);
+            ctx.lineTo(cardX, cardY + bannerH);
+            ctx.closePath();
+            ctx.fillStyle = T.wave1;
+            ctx.fill();
+            ctx.restore();
+
+            // Sparkles + centered Calendar Medallion
+            const centerX = width / 2;
+            drawSparkle(ctx, centerX - 96, cardY + 54, 15, 3.6, T.sparkle, T.sparkleHighlight);
+            drawSparkle(ctx, centerX - 122, cardY + 78, 7.5, 2, T.sparkle, null);
+            drawSparkle(ctx, centerX + 96, cardY + 54, 15, 3.6, T.sparkle, T.sparkleHighlight);
+            drawSparkle(ctx, centerX + 122, cardY + 78, 7.5, 2, T.sparkle, null);
+            drawCalendarMedallion(ctx, centerX, cardY + 56, T);
+
+            // Title & date pill badge
+            ctx.fillStyle = T.headline;
+            ctx.font = `800 32px ${fontStack}`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('NGÀY', padX + colDayW / 2, gridTop + tableHeadH / 2);
+            ctx.fillText('LỊCH TRỰC TUẦN', centerX, cardY + 128);
 
-            // Column Headers: Tasks
-            posterTasks.forEach((pt, idx) => {
+            const weekRange = getCurrentWeekRange();
+            const activeCount = members.filter(m => !m.isLongLeave).length;
+            const subLabel = `Tuần ${weekRange.label}  ·  ${activeCount} thành viên trực`;
+            ctx.font = `700 13.5px ${fontStack}`;
+            const pillW = Math.min(440, ctx.measureText(subLabel).width + 34);
+            const pillH = 28;
+            const pillX = centerX - pillW / 2;
+            const pillY = cardY + 158;
+
+            // Tapered divider lines left/right of pill
+            const divY = pillY + pillH / 2;
+            const leftDiv = ctx.createLinearGradient(pillX - 78, divY, pillX - 10, divY);
+            leftDiv.addColorStop(0, 'transparent');
+            leftDiv.addColorStop(1, T.divider);
+            ctx.strokeStyle = leftDiv;
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(pillX - 78, divY); ctx.lineTo(pillX - 10, divY); ctx.stroke();
+
+            const rightDiv = ctx.createLinearGradient(pillX + pillW + 10, divY, pillX + pillW + 78, divY);
+            rightDiv.addColorStop(0, T.divider);
+            rightDiv.addColorStop(1, 'transparent');
+            ctx.strokeStyle = rightDiv;
+            ctx.beginPath(); ctx.moveTo(pillX + pillW + 10, divY); ctx.lineTo(pillX + pillW + 78, divY); ctx.stroke();
+
+            drawRoundRect(ctx, pillX, pillY, pillW, pillH, 99);
+            ctx.fillStyle = T.subPillBg;
+            ctx.fill();
+            ctx.strokeStyle = T.subPillBorder;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            ctx.fillStyle = T.subPillInk;
+            ctx.fillText(subLabel, centerX, divY + 0.5);
+
+            // Column Header: THỨ
+            ctx.save();
+            ctx.shadowColor = 'rgba(13, 59, 102, 0.12)';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetY = 4;
+            drawRoundRect(ctx, padX, headTop, colDayW, tableHeadH, 16);
+            const dGrad = ctx.createLinearGradient(padX, headTop, padX, headTop + tableHeadH);
+            dGrad.addColorStop(0, T.dayHeaderGrad[0]);
+            dGrad.addColorStop(1, T.dayHeaderGrad[1]);
+            ctx.fillStyle = dGrad;
+            ctx.fill();
+            ctx.restore();
+
+            ctx.fillStyle = T.dayHeaderInk;
+            ctx.font = `800 15px ${fontStack}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('THỨ', padX + colDayW / 2, headTop + tableHeadH / 2 + 2);
+
+            // 5 Task Column Headers with floating white circular medallions
+            taskKeys.forEach((taskKey, idx) => {
+                const pt = T.tasks[taskKey];
                 const x = padX + colDayW + gap + idx * (colTaskW + gap);
-                drawRoundRect(ctx, x, gridTop, colTaskW, tableHeadH, 12);
-                ctx.fillStyle = pt.soft;
-                ctx.fill();
-                ctx.strokeStyle = '#D5DFDC';
-                ctx.lineWidth = 1;
-                ctx.stroke();
 
-                // Top accent bar
                 ctx.save();
-                drawRoundRect(ctx, x, gridTop, colTaskW, tableHeadH, 12);
+                ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+                ctx.shadowBlur = 12;
+                ctx.shadowOffsetY = 4;
+                drawRoundRect(ctx, x, headTop, colTaskW, tableHeadH, 16);
+                const hGrad = ctx.createLinearGradient(x, headTop, x + colTaskW, headTop + tableHeadH);
+                hGrad.addColorStop(0, pt.head[0]);
+                hGrad.addColorStop(1, pt.head[1]);
+                ctx.fillStyle = hGrad;
+                ctx.fill();
+                ctx.shadowColor = 'transparent';
+
+                // Subtle inner gloss + bottom bevel
+                ctx.save();
+                drawRoundRect(ctx, x, headTop, colTaskW, tableHeadH, 16);
                 ctx.clip();
-                ctx.fillStyle = pt.accent;
-                ctx.fillRect(x, gridTop, colTaskW, 5);
+                ctx.fillStyle = 'rgba(255,255,255,0.14)';
+                ctx.fillRect(x, headTop, colTaskW, 18);
+                ctx.fillStyle = 'rgba(0,0,0,0.14)';
+                ctx.fillRect(x, headTop + tableHeadH - 4, colTaskW, 4);
                 ctx.restore();
 
-                drawPosterTaskIcon(ctx, pt.key, x + colTaskW / 2, gridTop + 24, pt.accent);
-                ctx.fillStyle = '#162120';
-                ctx.font = `700 12.5px ${fontStack}`;
+                // Floating white icon circle
+                const iconCy = headTop + 21;
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
+                ctx.shadowBlur = 8;
+                ctx.shadowOffsetY = 3;
+                ctx.beginPath();
+                ctx.arc(x + colTaskW / 2, iconCy, 24, 0, Math.PI * 2);
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fill();
+                ctx.restore();
+
+                drawRichTaskIcon(ctx, taskKey, x + colTaskW / 2, iconCy);
+
+                ctx.fillStyle = '#FFFFFF';
+                ctx.font = `800 12.5px ${fontStack}`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.fillText(pt.label, x + colTaskW / 2, gridTop + 50);
+                ctx.fillText(pt.label, x + colTaskW / 2, headTop + 62);
             });
 
             // Rows
             days.forEach((day, rIdx) => {
                 const y = gridBodyTop + rIdx * (rowH + gap);
                 const isHol = holidays.includes(day);
+                const isWeekend = rIdx >= 5;
 
-                // Day label tile
-                drawRoundRect(ctx, padX, y, colDayW, rowH, 11);
-                ctx.fillStyle = isHol ? '#E4F2F8' : '#FFFFFF';
+                // Day pill
+                ctx.save();
+                drawRoundRect(ctx, padX, y, colDayW, rowH, 13);
+                ctx.fillStyle = isHol ? T.holidayBg : (isWeekend ? T.weekendBg : T.weekdayBg);
                 ctx.fill();
-                ctx.strokeStyle = '#DCE2E0';
-                ctx.lineWidth = 1;
+                ctx.strokeStyle = isHol ? T.holidayBorder : (isWeekend ? T.weekendBorder : T.weekdayBorder);
+                ctx.lineWidth = 1.1;
                 ctx.stroke();
+                ctx.restore();
 
-                ctx.fillStyle = isHol ? '#0F5A78' : '#162120';
-                ctx.font = `700 14px ${fontStack}`;
+                ctx.fillStyle = isHol ? T.holidayInk : T.dayInk;
+                ctx.font = `800 14.5px ${fontStack}`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.fillText(day, padX + colDayW / 2, y + rowH / 2);
@@ -4346,91 +4818,197 @@
                 if (isHol) {
                     const spanX = padX + colDayW + gap;
                     const spanW = width - padX - spanX;
-                    drawRoundRect(ctx, spanX, y, spanW, rowH, 11);
-                    ctx.fillStyle = '#E4F2F8';
+                    drawRoundRect(ctx, spanX, y, spanW, rowH, 13);
+                    ctx.fillStyle = T.holidayBg;
                     ctx.fill();
-                    ctx.strokeStyle = '#A7D4E8';
+                    ctx.strokeStyle = T.holidayBorder;
+                    ctx.lineWidth = 1.2;
                     ctx.stroke();
-                    ctx.fillStyle = '#0F5A78';
-                    ctx.font = `700 14px ${fontStack}`;
+
+                    drawSparkle(ctx, spanX + 34, y + rowH / 2, 7.5, 2, T.holidayInk, null);
+                    drawSparkle(ctx, spanX + spanW - 34, y + rowH / 2, 7.5, 2, T.holidayInk, null);
+
+                    ctx.fillStyle = T.holidayInk;
+                    ctx.font = `700 15px ${fontStack}`;
                     ctx.fillText('Nghỉ lễ / Sự kiện chung cư xá', spanX + spanW / 2, y + rowH / 2);
                     return;
                 }
 
-                posterTasks.forEach((pt, cIdx) => {
+                taskKeys.forEach((taskKey, cIdx) => {
+                    const pt = T.tasks[taskKey];
                     const x = padX + colDayW + gap + cIdx * (colTaskW + gap);
-                    const cell = currentSchedule[day]?.[pt.key];
-                    drawRoundRect(ctx, x, y, colTaskW, rowH, 11);
+                    const cell = currentSchedule[day]?.[taskKey];
 
                     if (!cell || cell.holiday || !cell.name) {
-                        ctx.fillStyle = '#EEF2F1';
+                        drawRoundRect(ctx, x, y, colTaskW, rowH, 13);
+                        ctx.fillStyle = pt.emptyBg;
                         ctx.fill();
-                        ctx.fillStyle = '#879895';
-                        ctx.font = `500 14px ${fontStack}`;
+                        ctx.fillStyle = pt.emptyDot;
+                        ctx.font = `700 16px ${fontStack}`;
                         ctx.textAlign = 'center';
                         ctx.textBaseline = 'middle';
-                        ctx.fillText('—', x + colTaskW / 2, y + rowH / 2);
+                        ctx.fillText('·', x + colTaskW / 2, y + rowH / 2);
                         return;
                     }
 
-                    let bg = '#FFFFFF', border = '#DCE2E0', textCol = '#162120';
-                    if (showStatus && cell.status === 'done') {
-                        bg = '#E2F4EA'; border = '#93D4B1'; textCol = '#135D3A';
-                    } else if (showStatus && cell.status === 'missed') {
-                        bg = '#FDECEC'; border = '#F0A8A8'; textCol = '#A32121';
-                    }
+                    ctx.save();
+                    ctx.shadowColor = 'rgba(15, 23, 42, 0.05)';
+                    ctx.shadowBlur = 5;
+                    ctx.shadowOffsetY = 2;
+                    drawRoundRect(ctx, x, y, colTaskW, rowH, 13);
 
-                    ctx.fillStyle = bg;
+                    let borderCol = pt.border;
+                    let textCol = pt.text;
+                    if (showStatus && cell.status === 'done') {
+                        ctx.fillStyle = T.doneBg;
+                        borderCol = T.doneBorder;
+                    } else if (showStatus && cell.status === 'missed') {
+                        ctx.fillStyle = T.missedBg;
+                        borderCol = T.missedBorder;
+                    } else {
+                        const cGrad = ctx.createLinearGradient(x, y, x, y + rowH);
+                        cGrad.addColorStop(0, pt.body2);
+                        cGrad.addColorStop(1, pt.body);
+                        ctx.fillStyle = cGrad;
+                    }
                     ctx.fill();
-                    ctx.strokeStyle = border;
-                    ctx.lineWidth = 1.2;
+                    ctx.shadowColor = 'transparent';
+                    ctx.strokeStyle = borderCol;
+                    ctx.lineWidth = 1.3;
                     ctx.stroke();
+                    ctx.restore();
 
                     // Auto-fit member name
                     const rawName = stripStatusPrefix(cell.name);
-                    let fontSize = 14.5;
+                    let fontSize = 15.5;
                     ctx.font = `700 ${fontSize}px ${fontStack}`;
                     const maxTextW = colTaskW - 22;
-                    while (ctx.measureText(rawName).width > maxTextW && fontSize > 10.5) {
+                    while (ctx.measureText(rawName).width > maxTextW && fontSize > 11) {
                         fontSize -= 0.5;
                         ctx.font = `700 ${fontSize}px ${fontStack}`;
                     }
                     ctx.fillStyle = textCol;
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
-                    ctx.fillText(rawName, x + colTaskW / 2, y + rowH / 2);
+                    ctx.fillText(rawName, x + colTaskW / 2, y + rowH / 2 + (cell.isDebt ? 2 : 0));
 
-                    // Debt dot
+                    // Debt mini pill ("Bù")
                     if (cell.isDebt) {
-                        ctx.beginPath();
-                        ctx.arc(x + colTaskW - 11, y + 11, 4.5, 0, Math.PI * 2);
-                        ctx.fillStyle = '#C81E1E';
+                        const bw = 24, bh = 15, bx = x + colTaskW - bw - 5, by = y + 4;
+                        drawRoundRect(ctx, bx, by, bw, bh, 7.5);
+                        ctx.fillStyle = T.debtPillBg;
                         ctx.fill();
+                        ctx.strokeStyle = T.debtPillBorder;
+                        ctx.lineWidth = 1.4;
+                        ctx.stroke();
+                        ctx.fillStyle = '#FFFFFF';
+                        ctx.font = `800 9.5px ${fontStack}`;
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText('Bù', bx + bw / 2, by + bh / 2 + 0.5);
                     }
 
-                    // Status marker
+                    // Status marker badge when showStatus enabled
                     if (showStatus && (cell.status === 'done' || cell.status === 'missed')) {
-                        ctx.fillStyle = cell.status === 'done' ? '#135D3A' : '#A32121';
-                        ctx.font = `800 11px ${fontStack}`;
-                        ctx.textAlign = 'left';
-                        ctx.fillText(cell.status === 'done' ? '✓' : '✕', x + 9, y + 13);
+                        const sx = x + 12, sy = y + 12;
+                        ctx.beginPath();
+                        ctx.arc(sx, sy, 7.5, 0, Math.PI * 2);
+                        ctx.fillStyle = cell.status === 'done' ? T.doneBadge : T.missedBadge;
+                        ctx.fill();
+                        ctx.fillStyle = '#FFFFFF';
+                        ctx.font = `800 10px ${fontStack}`;
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(cell.status === 'done' ? '✓' : '✕', sx, sy + 0.5);
                     }
                 });
             });
 
-            // Footer
-            const footY = gridBottom + 24;
-            ctx.beginPath();
-            ctx.arc(padX + 6, footY, 4.5, 0, Math.PI * 2);
-            ctx.fillStyle = '#C81E1E';
+            // Footer summary bar
+            const footY = gridBottom + footerPadTop;
+            const footW = width - padX * 2;
+            drawRoundRect(ctx, padX, footY, footW, footerH, 14);
+            ctx.fillStyle = T.footerBg;
             ctx.fill();
+            ctx.strokeStyle = T.footerBorder;
+            ctx.lineWidth = 1;
+            ctx.stroke();
 
-            ctx.fillStyle = '#51615E';
+            const midY = footY + footerH / 2;
+            // Mini "Bù" legend pill
+            drawRoundRect(ctx, padX + 14, midY - 8.5, 26, 17, 8.5);
+            ctx.fillStyle = T.debtPillBg;
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = `800 10px ${fontStack}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('Bù', padX + 27, midY + 0.5);
+
+            ctx.fillStyle = T.footerInk;
             ctx.font = `600 12.5px ${fontStack}`;
             ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            const offSummary = currentOff.length ? `   |   Nghỉ OFF: ${currentOff.join(', ')}` : '';
-            ctx.fillText(`Chấm đỏ góc phải: Ca bù / phạt trả nợ${offSummary}`, padX + 18, footY);
+            let leftTextX = padX + 47;
+            const legendText = showStatus ? 'Ca bù/phạt  ·  ✓ Xong  ·  ✕ Bùng' : 'Ca bù/phạt trả nợ';
+            ctx.fillText(legendText, leftTextX, midY + 0.5);
+            leftTextX += ctx.measureText(legendText).width + 18;
+
+            // Right side total & time
+            const schSum = computeScheduleSummary(currentSchedule, holidays);
+            const rightText = `${schSum.total} ca trực  ·  ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`;
+            ctx.font = `600 12px ${fontStack}`;
+            const rightW = ctx.measureText(rightText).width;
+            ctx.textAlign = 'right';
+            ctx.fillText(rightText, padX + footW - 16, midY + 0.5);
+
+            // OFF chips or mode summary in remaining footer middle space
+            const maxMidW = (padX + footW - 16 - rightW - 16) - leftTextX;
+            if (currentOff && currentOff.length > 0 && maxMidW > 80) {
+                ctx.textAlign = 'left';
+                ctx.font = `700 12px ${fontStack}`;
+                ctx.fillStyle = T.footerInk;
+                ctx.fillText('OFF:', leftTextX, midY + 0.5);
+                let cxOff = leftTextX + 34;
+                for (let i = 0; i < currentOff.length; i++) {
+                    const chipLabel = currentOff[i];
+                    ctx.font = `700 11.5px ${fontStack}`;
+                    const cw = ctx.measureText(chipLabel).width + 18;
+                    if (cxOff + cw > leftTextX + maxMidW) {
+                        const remText = `+${currentOff.length - i}`;
+                        drawRoundRect(ctx, cxOff, midY - 11, 28, 22, 99);
+                        ctx.fillStyle = T.chipBg;
+                        ctx.fill();
+                        ctx.strokeStyle = T.chipBorder;
+                        ctx.stroke();
+                        ctx.fillStyle = T.chipInk;
+                        ctx.textAlign = 'center';
+                        ctx.fillText(remText, cxOff + 14, midY + 0.5);
+                        break;
+                    }
+                    drawRoundRect(ctx, cxOff, midY - 11, cw, 22, 99);
+                    ctx.fillStyle = T.chipBg;
+                    ctx.fill();
+                    ctx.strokeStyle = T.chipBorder;
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                    ctx.fillStyle = T.chipInk;
+                    ctx.textAlign = 'center';
+                    ctx.fillText(chipLabel, cxOff + cw / 2, midY + 0.5);
+                    cxOff += cw + 6;
+                }
+            } else if (maxMidW > 120) {
+                const firstModeLine = String(weekModeText || '').replace(/<[^>]*>/g, '').split('\n')[0].trim();
+                if (firstModeLine && firstModeLine !== 'Chưa có dữ liệu') {
+                    ctx.font = `600 12px ${fontStack}`;
+                    ctx.textAlign = 'left';
+                    ctx.fillStyle = T.chipInk;
+                    let textOut = firstModeLine;
+                    while (ctx.measureText(textOut).width > maxMidW && textOut.length > 12) {
+                        textOut = textOut.slice(0, -4) + '...';
+                    }
+                    ctx.fillText(textOut, leftTextX, midY + 0.5);
+                }
+            }
 
             return canvas;
         }
@@ -4439,10 +5017,11 @@
             const imgEl = document.getElementById('export-preview-img');
             const chk = document.getElementById('export-show-status');
             if (!imgEl) return;
+            syncPosterThemeButtons();
             try {
                 if (document.fonts && document.fonts.ready) await document.fonts.ready;
             } catch (e) {}
-            const canvas = renderSchedulePosterCanvas({ showStatus: !!(chk && chk.checked) });
+            const canvas = renderSchedulePosterCanvas({ showStatus: !!(chk && chk.checked), theme: posterTheme });
             lastExportDataUrl = canvas.toDataURL('image/png');
             imgEl.src = lastExportDataUrl;
         }
@@ -5201,6 +5780,7 @@
         function initAppUI() {
             if (!hasRealDOM()) return;
             syncThemeIcon();
+            syncPosterThemeButtons();
             setMobileView(mobileView);
             switchTab(activeTab);
         }

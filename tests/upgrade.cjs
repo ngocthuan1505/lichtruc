@@ -168,5 +168,15 @@ function setup(code = '') {
         assert.ok(!rendered.includes('<img'), `${id} must escape raw HTML`);
     }
 
-    console.log('PASS: all 13 upgrade checks passed.');
+    // 14. Poster themes contract & offline theme switching
+    assert.deepEqual(c.run(`Object.keys(POSTER_THEMES)`), ['vibrant', 'pastel', 'midnight']);
+    const beforeMembersJson = c.run(`JSON.stringify(members)`);
+    c.run(`setPosterTheme('midnight')`);
+    assert.equal(c.run(`posterTheme`), 'midnight');
+    assert.equal(c.saved.get('cuxa_ui_poster_theme'), 'midnight');
+    c.run(`setPosterTheme('invalid-theme')`);
+    assert.equal(c.run(`posterTheme`), 'vibrant');
+    assert.equal(c.run(`JSON.stringify(members)`), beforeMembersJson, 'poster theme must not touch member state');
+
+    console.log('PASS: all 14 upgrade checks passed.');
 })();
