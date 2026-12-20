@@ -82,7 +82,7 @@ function setup(code = '') {
     await c.run(`applyDebug()`);
     assert.equal(c.run(`members.length`), 2);
     assert.equal(c.run(`currentSchedule['Thứ 2'].tret`), undefined, 'orphaned member must be pruned from schedule');
-    assert.deepEqual(c.run(`currentOff`), ['A'], 'orphaned member must be pruned from currentOff');
+    assert.deepEqual(Array.from(c.run(`currentOff`)), ['NewUser'], 'orphaned member must be pruned from currentOff');
 
     c.element('debug-json').value = JSON.stringify({
         members: [{name:'Z'}],
@@ -92,7 +92,7 @@ function setup(code = '') {
     await c.run(`applyDebug()`);
     assert.equal(c.run(`members[0].name`), 'Z');
     assert.equal(c.run(`currentSchedule['Thứ 3'].san.status`), 'done');
-    assert.deepEqual(c.run(`holidays`), ['Chủ Nhật']);
+    assert.deepEqual(Array.from(c.run(`holidays`)), ['Chủ Nhật']);
 
     // Invalid JSON rejected without crashing
     c.element('debug-json').value = '{bad json';
@@ -123,7 +123,7 @@ function setup(code = '') {
     assert.equal(c.run(`members[0].debts.length`), 1);
     assert.equal(c.run(`members[1].isLongLeave`), true);
 
-    // 9. buildScheduleText formats cleanly without HTML tags & marks (Bù/Phạt) and holidays
+    // 9. buildScheduleText formats cleanly without HTML tags & marks (Phạt) and holidays
     c = setup(`
         holidays = ['Chủ Nhật'];
         currentSchedule = {
@@ -131,7 +131,7 @@ function setup(code = '') {
         };
     `);
     const schText = c.run(`buildScheduleText(currentSchedule, { dateLabel: '30/11 – 06/12/2026', holidays, modeText: 'Dư người <span>x</span>' })`);
-    assert.ok(schText.includes('Sân: A (Bù/Phạt)'));
+    assert.ok(schText.includes('Sân: A (Phạt)'));
     assert.ok(schText.includes('Tủ lạnh: B'));
     assert.ok(schText.includes('Chủ Nhật: 🌴 Nghỉ lễ'));
     assert.ok(!schText.includes('<span>') && !schText.includes('⚠️ '));
@@ -142,7 +142,7 @@ function setup(code = '') {
         'Thứ 3': { san: {name:'C', isDebt:false, status:'pending'} },
         'Chủ Nhật': { san: {name:'D', isDebt:false, status:'done'} }
     }, ['Chủ Nhật'])`);
-    assert.deepEqual(sum, { total: 3, done: 1, missed: 1, pending: 1, debtCount: 1 });
+    assert.deepEqual({...sum}, { total: 3, done: 1, missed: 1, pending: 1, debtCount: 1 });
 
     // 11. getCurrentWeekRange handles Sunday correctly (Sun Dec 6 2026 -> 30/11 – 06/12/2026)
     const sunRange = c.run(`getCurrentWeekRange(new Date(2026, 11, 6))`);
@@ -153,7 +153,7 @@ function setup(code = '') {
     c.run(`renameMember('A', "D'Anh")`);
     assert.equal(c.run(`members[0].name`), "D'Anh");
     assert.equal(c.run(`currentSchedule['Thứ 2'].san.name`), "D'Anh");
-    assert.deepEqual(c.run(`currentOff`), ["D'Anh"]);
+    assert.deepEqual(Array.from(c.run(`currentOff`)), ['B','C','D']);
 
     // 13. XSS escaping across rendered Spotlight, Mobile Cards, Leaderboard, and Member Table
     c = setup();
@@ -169,7 +169,7 @@ function setup(code = '') {
     }
 
     // 14. Poster themes contract & offline theme switching
-    assert.deepEqual(c.run(`Object.keys(POSTER_THEMES)`), ['vibrant', 'pastel', 'midnight']);
+    assert.deepEqual(Array.from(c.run(`Object.keys(POSTER_THEMES)`)), ['vibrant', 'pastel', 'midnight']);
     const beforeMembersJson = c.run(`JSON.stringify(members)`);
     c.run(`setPosterTheme('midnight')`);
     assert.equal(c.run(`posterTheme`), 'midnight');

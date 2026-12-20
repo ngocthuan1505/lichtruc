@@ -2479,10 +2479,14 @@
             if (!Array.isArray(value) || value.some(day => !days.includes(day))) throw new Error('Ngày không hợp lệ');
             return [...new Set(value)];
         }
+        // Legacy debts had no origin. Treat them as penalties, including week-long assignments.
+        function debtLabel(cell) {
+            return cell.debt?.kind === 'makeup' ? 'Bù' : 'Phạt';
+        }
         function normalizeDebt(debt) {
             if (!debt || !days.includes(debt.day) || !taskKeys.includes(debt.task)) throw new Error('Khoản nợ không hợp lệ');
             if (debt.frozen != null && typeof debt.frozen !== 'boolean') throw new Error('Trạng thái nợ không hợp lệ');
-            return {day:debt.day, task:debt.task, frozen:debt.frozen ?? false};
+            return {day:debt.day, task:debt.task, frozen:debt.frozen ?? false, kind:debt.kind === "makeup" ? "makeup" : "penalty"};
         }
         function normalizeMembers(list) {
             if (!Array.isArray(list) || list.length > 25) throw new Error('Danh sách thành viên không hợp lệ');
@@ -2908,7 +2912,44 @@
         }
         // ================= HẾT PHẦN ĐỒNG BỘ =================
 
+        // Derive the notes before caching, rendering and sending this snapshot to Firebase.
+        function refreshWeekNotes() {
+            const active = members.filter(m => !m.isLongLeave);
+            const counts = new Map(active.map(m => [m.name, 0]));
+            const assigned = new Set();
+            const warnings = [];
+            let normal = 0;
+            for (const day of days) {
+                if (holidays.includes(day)) continue;
+                for (const cell of Object.values(currentSchedule[day] || {})) {
+                    if (!cell?.name || cell.holiday || cell.name === '---') continue;
+                    const name = stripStatusPrefix(cell.name);
+                    assigned.add(name);
+                    if (!cell.isDebt && counts.has(name)) {
+                        counts.set(name, counts.get(name) + 1);
+                        normal++;
+                    }
+                    if (members.find(m => m.name === name)?.busyDays.includes(day))
+                        warnings.push('⚠️ ' + name + ' đã báo bận (' + day + ').');
+                }
+            }
+            currentOff = assigned.size ? active.filter(m => !assigned.has(m.name)).map(m => m.name) : [];
+            if (!assigned.size) {
+                if (/^(Dư người|Thiếu người|Vừa đủ|Danh sách OFF|Gánh ca|Không có người OFF)/.test(weekModeText))
+                    weekModeText = 'Chưa có dữ liệu';
+                return;
+            }
+            const base = Math.floor(normal / (active.length || 1));
+            const extra = active.filter(m => counts.get(m.name) > Math.max(1, base)).map(m => m.name);
+            const lines = [];
+            if (currentOff.length) lines.push('Danh sách OFF: ' + currentOff.join(', '));
+            if (extra.length) lines.push('Gánh ca: ' + extra.join(', '));
+            if (!lines.length) lines.push('Không có người OFF.');
+            weekModeText = [...lines, ...warnings].join('\n');
+        }
+
         function persistLocal() {
+            refreshWeekNotes();
             localStorage.setItem('cuxa_members_v22', JSON.stringify(members));
             localStorage.setItem('cuxa_schedule_v22', JSON.stringify(currentSchedule));
             localStorage.setItem('cuxa_off_v22', JSON.stringify(currentOff));
@@ -3365,6 +3406,17 @@
             manualChangeCell(day, task, selectElem, { skipBusyConfirm: true });
         }
 
+        function matchingDebtIndex(member, day, task) {
+            const exact = member.debts.findIndex(d => d.day === day && d.task === task && !d.frozen);
+            return exact < 0 ? member.debts.findIndex(d => d.task === task && !d.frozen) : exact;
+        }
+
+        function manualOptionLabel(m, day, task, selected, cell) {
+            const debt = selected ? cell?.isDebt && cell : m.debts[matchingDebtIndex(m, day, task)];
+            return m.name + (m.busyDays.includes(day) ? ' (Bận)' : '') +
+                (debt ? ' (' + debtLabel(selected ? cell : {debt}) + ')' : '');
+        }
+
         function manualChangeCell(day, task, selectElem, options = {}) {
             if (!canEdit()) return;
             let newName = selectElem.value;
@@ -3379,6 +3431,7 @@
 
             if (oldCell && oldCell.name && oldCell.name !== "---") {
                 oldRawName = stripStatusPrefix(oldCell.name);
+                if (oldRawName === newName) return;
                 if (oldCell.isDebt) {
                     let mOld = members.find(x => x.name === oldRawName);
                     if (mOld) mOld.debts.push(normalizeDebt(oldCell.debt || {day,task,frozen:false}));
@@ -3393,7 +3446,7 @@
                 let isDebt = false;
                 let assignedDebt;
 
-                let debtIdx = mNew.debts.findIndex(d => d.task === task && !d.frozen);
+                const debtIdx = matchingDebtIndex(mNew, day, task);
                 if (debtIdx !== -1) {
                     isDebt = true;
                     assignedDebt = mNew.debts.splice(debtIdx, 1)[0];
@@ -3546,7 +3599,7 @@
                             const cell = dayObj[t];
                             const statusCls = cell.status === 'done' ? 'status-done' : (cell.status === 'missed' ? 'status-missed' : '');
                             const statusSymbol = cell.status === 'done' ? '✓' : (cell.status === 'missed' ? '✕' : '•');
-                            const debtTag = cell.isDebt ? ' <span class="debt-badge">Bù</span>' : '';
+                            const debtTag = cell.isDebt ? ` <span class="debt-badge">${debtLabel(cell)}</span>` : '';
                             return `<button type="button" class="today-pill ${statusCls}" onclick="toggleStatus('${todayDay}', '${t}')" aria-label="${escapeHTML(todayDay)} ${escapeHTML(taskFullNamesMap[t])}: ${escapeHTML(stripStatusPrefix(cell.name))}, bấm để đổi trạng thái">
                                 <span class="today-pill-task">${escapeHTML(taskNamesMap[t])}</span>
                                 <span>${statusSymbol} ${escapeHTML(stripStatusPrefix(cell.name))}</span>${debtTag}
@@ -3630,9 +3683,7 @@
                                 members.forEach(m => {
                                     if (m.isLongLeave && rawCellName !== m.name) return;
                                     let selected = (rawCellName === m.name) ? 'selected' : '';
-                                    let label = m.name;
-                                    if (m.busyDays.includes(day)) label += " (Bận)";
-                                    if (m.debts.some(d => d.task === task && !d.frozen)) label += " (Nợ)";
+                                    let label = manualOptionLabel(m, day, task, selected, cellData);
                                     if (rawCellName !== m.name && Object.entries(currentSchedule[day] || {}).some(([k, c]) => k !== task && !c.holiday && stripStatusPrefix(c.name) === m.name)) {
                                         label += " (Đã có ca)";
                                     }
@@ -3651,7 +3702,7 @@
                                 const markerChar = cellData.status === 'done' ? '✓' : (cellData.status === 'missed' ? '✕' : '·');
                                 const meCls = highlightName ? (rawName === highlightName ? 'cell-is-me' : 'cell-is-dimmed') : '';
                                 const prefixTag = prefix ? `<span class="warn-tag">${escapeHTML(prefix.trim())}</span>` : '';
-                                const debtTag = cellData.isDebt ? '<span class="debt-badge">Bù/Phạt</span>' : '';
+                                const debtTag = cellData.isDebt ? `<span class="debt-badge">${debtLabel(cellData)}</span>` : '';
                                 const stWord = cellData.status === 'done' ? 'Hoàn thành' : (cellData.status === 'missed' ? 'Bùng trực' : 'Đang chờ');
                                 row += `<td class="checkbox-cell ${statusClass} ${meCls}" role="button" tabindex="0" aria-label="${escapeHTML(day)}, ${escapeHTML(taskFullNamesMap[task])}: ${escapeHTML(rawName)}, trạng thái ${stWord}. Bấm để đổi." onclick="toggleStatus('${day}', '${task}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleStatus('${day}','${task}');}">
                                     <div class="cell-inner">
@@ -3693,7 +3744,7 @@
                                 members.forEach(m => {
                                     if (m.isLongLeave && rawCellName !== m.name) return;
                                     let selected = (rawCellName === m.name) ? 'selected' : '';
-                                    let label = m.name + (m.busyDays.includes(day) ? ' (Bận)' : '') + (m.debts.some(d => d.task === task && !d.frozen) ? ' (Nợ)' : '');
+                                    let label = manualOptionLabel(m, day, task, selected, cellData);
                                     selectHtml += `<option value="${escapeHTML(m.name)}" ${selected}>${escapeHTML(label)}</option>`;
                                 });
                                 selectHtml += `</select>`;
@@ -3713,7 +3764,7 @@
                             const markerCls = cellData.status === 'done' ? 'done' : (cellData.status === 'missed' ? 'missed' : 'pending');
                             const markerChar = cellData.status === 'done' ? '✓' : (cellData.status === 'missed' ? '✕' : '·');
                             const meCls = highlightName ? (rawName === highlightName ? 'is-me' : 'is-dimmed') : '';
-                            const debtTag = cellData.isDebt ? '<span class="debt-badge">Bù/Phạt</span>' : '';
+                            const debtTag = cellData.isDebt ? `<span class="debt-badge">${debtLabel(cellData)}</span>` : '';
                             return `<div class="day-task-row ${statusCls} ${meCls}" role="button" tabindex="0" onclick="toggleStatus('${day}', '${task}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleStatus('${day}','${task}');}">
                                 <div class="day-task-left">
                                     <span class="task-dot task-dot-${task}"></span>
@@ -4056,7 +4107,7 @@
                         row += `<td class="holiday-row-cell">Nghỉ lễ</td>`;
                     } else if (cellData && cellData.name) {
                         let statusClass = cellData.status === 'done' ? 'status-done' : (cellData.status === 'missed' ? 'status-missed' : '');
-                        let debtBadge = cellData.isDebt ? ' <span class="debt-badge">Bù/Phạt</span>' : '';
+                        let debtBadge = cellData.isDebt ? ` <span class="debt-badge">${debtLabel(cellData)}</span>` : '';
                         row += `<td class="${statusClass}"><strong>${escapeHTML(stripStatusPrefix(cellData.name))}</strong>${debtBadge}</td>`;
                     } else {
                         row += `<td class="empty-cell">—</td>`;
@@ -4144,7 +4195,7 @@
                     .filter(t => dayCell[t] && !dayCell[t].holiday && dayCell[t].name)
                     .map(t => {
                         const cell = dayCell[t];
-                        const tag = cell.isDebt ? ' (Bù/Phạt)' : '';
+                        const tag = cell.isDebt ? ` (${debtLabel(cell)})` : '';
                         return `${taskNamesMap[t]}: ${stripStatusPrefix(cell.name)}${tag}`;
                     });
                 lines.push(parts.length ? `${day}: ${parts.join(' | ')}` : `${day}: (không có ca)`);
@@ -4892,9 +4943,9 @@
                     ctx.textBaseline = 'middle';
                     ctx.fillText(rawName, x + colTaskW / 2, y + rowH / 2 + (cell.isDebt ? 2 : 0));
 
-                    // Debt mini pill ("Bù")
+                    // Debt mini pill
                     if (cell.isDebt) {
-                        const bw = 24, bh = 15, bx = x + colTaskW - bw - 5, by = y + 4;
+                        const bw = 36, bh = 15, bx = x + colTaskW - bw - 5, by = y + 4;
                         drawRoundRect(ctx, bx, by, bw, bh, 7.5);
                         ctx.fillStyle = T.debtPillBg;
                         ctx.fill();
@@ -4905,7 +4956,7 @@
                         ctx.font = `800 9.5px ${fontStack}`;
                         ctx.textAlign = 'center';
                         ctx.textBaseline = 'middle';
-                        ctx.fillText('Bù', bx + bw / 2, by + bh / 2 + 0.5);
+                        ctx.fillText(debtLabel(cell), bx + bw / 2, by + bh / 2 + 0.5);
                     }
 
                     // Status marker badge when showStatus enabled
@@ -4935,21 +4986,24 @@
             ctx.stroke();
 
             const midY = footY + footerH / 2;
-            // Mini "Bù" legend pill
-            drawRoundRect(ctx, padX + 14, midY - 8.5, 26, 17, 8.5);
+            // Debt legend
+            drawRoundRect(ctx, padX + 14, midY - 8.5, 46, 17, 8.5);
             ctx.fillStyle = T.debtPillBg;
             ctx.fill();
             ctx.fillStyle = '#FFFFFF';
             ctx.font = `800 10px ${fontStack}`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('Bù', padX + 27, midY + 0.5);
+            const debtTypes = new Set(days.filter(day => !holidays.includes(day))
+                .flatMap(day => Object.values(currentSchedule[day] || {}))
+                .filter(cell => cell.isDebt && !cell.holiday).map(debtLabel));
+            ctx.fillText(debtTypes.size === 1 ? [...debtTypes][0] : 'Phạt/Bù', padX + 37, midY + 0.5);
 
             ctx.fillStyle = T.footerInk;
             ctx.font = `600 12.5px ${fontStack}`;
             ctx.textAlign = 'left';
-            let leftTextX = padX + 47;
-            const legendText = showStatus ? 'Ca bù/phạt  ·  ✓ Xong  ·  ✕ Bùng' : 'Ca bù/phạt trả nợ';
+            let leftTextX = padX + 67;
+            const legendText = showStatus ? '✓ Xong  ·  ✕ Bùng' : 'Ca trả nợ';
             ctx.fillText(legendText, leftTextX, midY + 0.5);
             leftTextX += ctx.measureText(legendText).width + 18;
 
@@ -5211,7 +5265,7 @@
                     ? `<button type="button" class="btn-success btn-sm" onclick="toggleDebtFreeze(${idx})">Bắt trả</button>`
                     : `<button type="button" class="btn-freeze btn-sm" onclick="toggleDebtFreeze(${idx})">Khất nợ</button>`;
                 let freezeBadge = d.frozen ? '<span class="frozen">❄️ Đang khất</span>' : '';
-                html += `<div class="penalty-item"><div><strong>${d.day}</strong> · ${escapeHTML(taskFullNamesMap[d.task])} ${freezeBadge}</div><div style="display:flex;gap:6px;">${btnAction} <button type="button" class="btn-danger btn-sm" onclick="deleteDebt(${idx})">Xóa</button></div></div>`;
+                html += `<div class="penalty-item"><div>${debtLabel({debt:d})} · <strong>${d.day}</strong> · ${escapeHTML(taskFullNamesMap[d.task])} ${freezeBadge}</div><div style="display:flex;gap:6px;">${btnAction} <button type="button" class="btn-danger btn-sm" onclick="deleteDebt(${idx})">Xóa</button></div></div>`;
             });
             container.innerHTML = html;
         }
@@ -5235,7 +5289,7 @@
             if (!canEdit()) return;
             let m = members.find(x => x.name === currentPenaltyMember);
             if (!m) return;
-            m.debts.push({ day: document.getElementById('pen-day').value, task: document.getElementById('pen-task').value, frozen: false });
+            m.debts.push({ day: document.getElementById('pen-day').value, task: document.getElementById('pen-task').value, frozen: false, kind: 'penalty' });
             saveData();
             renderPenaltyList();
             notify(`Đã thêm ca phạt cho ${m.name}.`, 'info');
@@ -5256,7 +5310,7 @@
             if (!canEdit()) return;
             let m = members.find(x => x.name === currentPenaltyMember);
             if (!m) return;
-            days.forEach(d => m.debts.push({ day: d, task: 'san', frozen: false }));
+            days.forEach(d => m.debts.push({ day: d, task: 'san', frozen: false, kind: 'penalty' }));
             saveData();
             renderPenaltyList();
             notify(`Đã phạt ${m.name} trực sân 7 ngày!`, 'warn');
@@ -5729,7 +5783,7 @@
                     if (!m) continue;
 
                     if (cell.status === 'missed') {
-                        m.debts.push(normalizeDebt(cell.debt || {day,task,frozen:false}));
+                        m.debts.push(normalizeDebt(cell.debt || {day,task,frozen:false,kind:cell.isDebt ? 'penalty' : 'makeup'}));
                         m.stats.missed++;
                     } else if (cell.status === 'done') {
                         if (task === 'fridge') m.fridgeCycle = true;

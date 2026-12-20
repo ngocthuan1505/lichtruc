@@ -29,6 +29,7 @@ function setup(code='') {
     assert.equal(c.run('members[1].stats.done'),1);
     assert.equal(c.run('members[1].nvsCycle'),true);
     assert.equal(c.run('members[2].stats.missed'),1);
+    assert.equal(c.run('members[2].debts[0].kind'),'makeup');
     assert.equal(c.run('members[2].debts.length'),1);
     assert.ok(c.alerts.some(a=>a.includes('Chốt tuần thành công')),'success must wait for save');
 
@@ -52,7 +53,7 @@ function setup(code='') {
 
     c=setup(`currentSchedule={'Thứ 2':{san:{name:'A',status:'pending'}}}; currentOff=['A']; prompt=()=>"D'Anh";`);
     c.run(`renameMember('A')`);
-    assert.equal(c.run('currentOff[0]'),"D'Anh");
+    assert.equal(c.run('currentOff.join()'),'B,C');
     c.run(`removeMember("D'Anh")`);
     assert.equal(c.run(`currentSchedule['Thứ 2'].san`),undefined,'deleted members cannot retain active duties');
 
